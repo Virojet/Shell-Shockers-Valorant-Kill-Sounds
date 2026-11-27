@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Shell Shockers Valorant Kill Sounds
-// @version      1.2.3
+// @version      1.2.4
 // @description  Valorant-style kill sounds and kill banners: a sound and a banner on each of your kills, a step higher for each kill in your streak up to the 5th. Five sound packs, fifteen of Valorant's own, or your own files.
 // @namespace    https://github.com/Virojet
 // @author       Virojet
@@ -65,6 +65,27 @@
 // @match        *://*.zygote.cafe/*
 // @match        *://*.shellshockers.best/*
 // @match        *://*.eggboy.me/*
+// @match        *://*.algebra.monster/*
+// @match        *://*.combateggs.com/*
+// @match        *://*.deathegg.life/*
+// @match        *://*.eggbattle.com/*
+// @match        *://*.egggames.best/*
+// @match        *://*.eggshock.com/*
+// @match        *://*.eggshock.me/*
+// @match        *://*.eggshock.net/*
+// @match        *://*.eggshooter.best/*
+// @match        *://*.eggshooter.com/*
+// @match        *://*.eggwarfare.com/*
+// @match        *://*.eggwars.io/*
+// @match        *://*.scrambled.best/*
+// @match        *://*.shellgame.me/*
+// @match        *://*.shellplay.live/*
+// @match        *://*.shellshock.guru/*
+// @match        *://*.shellshockers.ca/*
+// @match        *://*.shellshockers.today/*
+// @match        *://*.shellshockers.website/*
+// @match        *://*.shellshockers.wiki/*
+// @match        *://*.yolk.monster/*
 // @grant        none
 // @run-at       document-start
 // ==/UserScript==
@@ -97,7 +118,7 @@
   "use strict";
   if (window.ssKillSounds) return;   // already running: Tampermonkey and the Mod Menu both started it
 
-  const VERSION = "1.2.3";
+  const VERSION = "1.2.4";
   const STORE = "ssKillSounds";
   const MAX_KILL = 5;
   const PACKS = [
@@ -619,13 +640,21 @@
     }
     return own;
   }
-  // Returns how long until the sound is heard, so its banner can pop up with it: it may wait for the last kill's
-  // (see GAP), and the browser and the speakers take a moment to play it (about 0.05 s, longer on Bluetooth).
-  function play(buf, volume) {
+  // Returns a Promise for how long until the sound is heard (or null if dropped after a slow/failed resume), so its
+  // banner can pop up with it: it may wait for the last kill's (see GAP), and the browser and the speakers take a
+  // moment to play it (about 0.05 s, longer on Bluetooth).
+  const RESUME_STALE_MS = 600;
+  async function play(buf, volume) {
     const out = buf && volume > 0 && output();
     if (!out) return 0;
     const { ctx, node } = out;
-    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    if (ctx.state === "suspended" || ctx.state === "interrupted") {
+      const queuedAt = performance.now();
+      try { await ctx.resume(); } catch { return null; }
+      if (!running || ctx.state !== "running" || performance.now() - queuedAt > RESUME_STALE_MS) return null;
+    } else if (ctx.state !== "running") {
+      return null;
+    }
     const src = ctx.createBufferSource(), g = ctx.createGain(), now = ctx.currentTime;
     src.buffer = buf;
     g.gain.value = Math.min(volume * OUT, MAX_PEAK / (TARGET * CREST * node.gain.value));   // a clip peaks at TARGET × CREST at most
@@ -673,20 +702,54 @@
   // own sounds. Sounds off, the egg still shows.
   const bannerFor = s => !s.banner ? null : VALORANT.has(s.pack) ? s.pack : EGG;
   const arts = new Map();   // banner → Promise of its 5 pictures, decoded and ready to show
+  const artUrls = new Set(); // blob: URLs for banner PNGs, revoked on decode/fetch error and stop()
+  function revokeArtUrls() {
+    for (const url of artUrls) {
+      try { URL.revokeObjectURL(url); } catch { /* already revoked */ }
+    }
+    artUrls.clear();
+    arts.clear();
+  }
   function art(look) {
     let p = arts.get(look);
     if (p) return p;
+    const created = [];
     p = Promise.all(Array.from({ length: MAX_KILL }, async (_, i) => {
       const img = new Image();
       img.alt = "";
       img.draggable = false;
       img.style.cssText = "display: block; width: 100%; height: 100%;";
-      img.src = look === EGG ? egg(i + 1) : URL.createObjectURL(await (await download(look, i + 1, "png")).blob());
-      await img.decode();
+      let blobUrl = null;
+      if (look === EGG) {
+        img.src = egg(i + 1);
+      } else {
+        const blob = await (await download(look, i + 1, "png")).blob();
+        if (!running) throw new Error("stopped");
+        blobUrl = URL.createObjectURL(blob);
+        created.push(blobUrl);
+        artUrls.add(blobUrl);
+        img.src = blobUrl;
+      }
+      try {
+        await img.decode();
+      } catch (err) {
+        if (blobUrl && artUrls.delete(blobUrl)) {
+          try { URL.revokeObjectURL(blobUrl); } catch { /* already revoked */ }
+        }
+        throw err;
+      }
+      if (!running) throw new Error("stopped");
       return img;
     }));
     arts.set(look, p);
-    p.catch(() => { if (arts.get(look) === p) arts.delete(look); });
+    p.catch(() => {
+      if (arts.get(look) === p) arts.delete(look);
+      for (const url of created) {
+        if (artUrls.delete(url)) {
+          try { URL.revokeObjectURL(url); } catch { /* already revoked */ }
+        }
+      }
+    });
     return p;
   }
   // Shell Shockers' own banner, drawn in the style of Valorant's default one: a cracked egg in a ring in place of
@@ -879,11 +942,12 @@
     const kill = Math.min(MAX_KILL, Math.max(1, Math.floor(streak) || 1)), { pack, volume } = saved, look = bannerFor(saved);
     const sound = pack !== OFF && volume > 0 ? clips(pack).then(list => clipFor(list, kill), failed) : null;
     const banner = look ? art(look).then(list => list[kill - 1], failed) : null;
-    Promise.all([sound, banner]).then(([buf, img]) => {
+    Promise.all([sound, banner]).then(async ([buf, img]) => {
       if (!running) return;
       const fit = img && bannerFor(saved) === look ? fitFor(look, buf, kill) : null;   // before the sound: it can take a moment
-      const delay = buf && saved.pack === pack ? play(buf, saved.volume) : 0;
-      if (fit) showBanner(img, delay, fit);
+      const delay = buf && saved.pack === pack ? await play(buf, saved.volume) : 0;
+      if (!running) return;
+      if (fit && delay !== null) showBanner(img, delay, fit);
     });
   }
 
@@ -1155,15 +1219,16 @@
     const banner = look ? art(look).then(list => list[kill - 1], err => { warn(err); lost = true; return null; }) : null;
     const remote = VALORANT.has(pack);
     const slow = remote && setTimeout(() => showStatus("Downloading…"), 150);
-    Promise.all([sound, banner]).then(([buf, img]) => {
+    Promise.all([sound, banner]).then(async ([buf, img]) => {
       clearTimeout(slow);
       if (remote && (pending || saved).pack === pack) {
         const name = PACKS.find(p => p.id === pack).name;
         showStatus(lost ? "Couldn't download " + name : "", true, `Couldn't download ${name} from GitHub. Check your connection, then try again.`);
       }
       const fit = img ? fitFor(look, buf, kill) : null;
-      const delay = buf ? play(buf, volume) : 0;
-      if (fit) showBanner(img, delay, fit);
+      const delay = buf ? await play(buf, volume) : 0;
+      if (!running) return;
+      if (fit && delay !== null) showBanner(img, delay, fit);
     });
   }
   // Picked files wait for Confirm like the rest of the settings: until then they're only previewed.
@@ -1246,6 +1311,7 @@
     removeUI();
     quiet();
     hideBanner();
+    revokeArtUrls();
   }
   // The saved pack and banner are made, or downloaded, ahead of the first kill.
   function getReady() {
