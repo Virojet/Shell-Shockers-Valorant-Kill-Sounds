@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Shell Shockers Valorant Kill Sounds
-// @version      1.2.4
+// @version      1.2.5
 // @description  Valorant-style kill sounds and kill banners: a sound and a banner on each of your kills, a step higher for each kill in your streak up to the 5th. Five sound packs, fifteen of Valorant's own, or your own files.
 // @namespace    https://github.com/Virojet
 // @author       Virojet
@@ -118,7 +118,7 @@
   "use strict";
   if (window.ssKillSounds) return;   // already running: Tampermonkey and the Mod Menu both started it
 
-  const VERSION = "1.2.4";
+  const VERSION = "1.2.5";
   const STORE = "ssKillSounds";
   const MAX_KILL = 5;
   const PACKS = [
@@ -650,6 +650,8 @@
     const { ctx, node } = out;
     if (ctx.state === "suspended" || ctx.state === "interrupted") {
       const queuedAt = performance.now();
+      // The game's engine has a resume of its own that wakes its other parts too; the context is asked as well.
+      if (ctx === window.BAWK?.audioCtx) try { window.BAWK.resume?.(); } catch { /* the context's own resume follows */ }
       try { await ctx.resume(); } catch { return null; }
       if (!running || ctx.state !== "running" || performance.now() - queuedAt > RESUME_STALE_MS) return null;
     } else if (ctx.state !== "running") {
@@ -859,8 +861,12 @@
     }
     return hits;
   }
-  // Each sound's hits are worked out ahead of its first kill, one sound at a time.
-  const warm = list => list.forEach((buf, i) => setTimeout(() => shape(buf), 200 * (i + 1)));
+  // Each sound's hits are worked out ahead of its first kill, one sound at a time; stop() cancels what's left.
+  const warmTimers = new Set();
+  const warm = list => list.forEach((buf, i) => {
+    const t = setTimeout(() => { warmTimers.delete(t); if (running) shape(buf); }, 200 * (i + 1));
+    warmTimers.add(t);
+  });
   // A kill's banner, fit to its sound (`buf`, or none: a plain pop). The ace comes in bigger. A hit in the first
   // 0.12 s is the pop's own, and the faintest don't move it.
   function fitFor(look, buf, kill) {
@@ -873,9 +879,23 @@
   // and takes the kicks. On a hit, it gets up to 6% bigger and brighter in 35 ms, its glow flares, and it eases
   // back. The picture's frames are worked out every 10 ms, so a kick can land on the flash or on the last kick.
   // Times are in seconds.
+  // With "reduce motion" set in the system, the banner only fades in and out, with its pack's glow: no burst, flash or kicks.
+  const calm = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
   function frames({ time, hits, glow, ace }) {
     const at = t => Math.min(1, Math.max(0, t / time));
     const halo = (bright, blur, alpha) => `brightness(${bright}) drop-shadow(0 0 ${blur}vh ${glow}${alpha})`;
+    if (calm()) {
+      const still = { transform: "none", filter: halo(1, 0.6, "59") };
+      return {
+        box: [
+          { offset: 0, opacity: 0, transform: "none" },
+          { offset: at(0.25), opacity: 1, transform: "none" },
+          { offset: at(time - 0.48), opacity: 1, transform: "none", easing: "ease-in" },
+          { offset: 1, opacity: 0, transform: "none" },
+        ],
+        pic: [{ offset: 0, ...still }, { offset: 1, ...still }],
+      };
+    }
     const box = [
       { offset: 0, opacity: 0, transform: `scale(${ace ? 1.75 : 1.5})`, easing: "cubic-bezier(.2, .8, .3, 1)" },
       { offset: at(0.13), opacity: 1, transform: "scale(.95)" },
@@ -1140,6 +1160,7 @@
     paint();
   }
   function removeUI() {
+    previewGen++;
     if (!ui) return;
     ui.io.disconnect();
     ui.cell.remove();
@@ -1166,6 +1187,7 @@
   }
   // The controls go back to `to`, and files picked since (or still loading) are dropped.
   function revert(to) {
+    previewGen++;
     pending = to;
     pendingFiles = null;
     fileGen++;
@@ -1201,33 +1223,37 @@
     ui.choose.style.display = "none";
     if (text) setNote(text, error, title);
   }
-  // Kill `kill`'s sound and banner, as they'd come in a game.
+  // Kill `kill`'s sound and banner, as they'd come in a game. A newer Test, a change of pack, Cancel or Reset makes an
+  // earlier one that is still downloading or loading give up, so previews never play late or out of order.
+  let previewGen = 0;
   function preview(kill) {
+    const gen = ++previewGen, live = () => gen === previewGen && running;
     const s = pending || saved, { pack, volume } = s, look = bannerFor(s);
     let lost = false;   // a Valorant pack's sounds or banners couldn't be downloaded
     const sound = pack !== OFF ?
       (pack === CUSTOM && pendingFiles ? Promise.resolve(pendingFiles.decoded) : clips(pack)).then(list => {
         if (list.length) return clipFor(list, kill);
-        setNote("Choose files first", true, "Choose 1 to 5 sound files first.");
+        if (live()) setNote("Choose files first", true, "Choose 1 to 5 sound files first.");
         return null;
       }, err => {
         warn(err);
-        if (pack === CUSTOM) setNote("Can't play your files", true, "Can't play your saved files. Choose them again.");
+        if (pack === CUSTOM) { if (live()) setNote("Can't play your files", true, "Can't play your saved files. Choose them again."); }
         else lost = true;
         return null;
       }) : null;
     const banner = look ? art(look).then(list => list[kill - 1], err => { warn(err); lost = true; return null; }) : null;
     const remote = VALORANT.has(pack);
-    const slow = remote && setTimeout(() => showStatus("Downloading…"), 150);
+    const slow = remote && setTimeout(() => { if (live()) showStatus("Downloading…"); }, 150);
     Promise.all([sound, banner]).then(async ([buf, img]) => {
       clearTimeout(slow);
+      if (!live()) return;
       if (remote && (pending || saved).pack === pack) {
         const name = PACKS.find(p => p.id === pack).name;
         showStatus(lost ? "Couldn't download " + name : "", true, `Couldn't download ${name} from GitHub. Check your connection, then try again.`);
       }
       const fit = img ? fitFor(look, buf, kill) : null;
       const delay = buf ? await play(buf, volume) : 0;
-      if (!running) return;
+      if (!live()) return;
       if (fit && delay !== null) showBanner(img, delay, fit);
     });
   }
@@ -1309,9 +1335,18 @@
     document.removeEventListener("click", onClick, true);
     unhook();
     removeUI();
+    previewGen++;
     quiet();
     hideBanner();
     revokeArtUrls();
+    warmTimers.forEach(clearTimeout);
+    warmTimers.clear();
+    // The sound output of its own (when the game's wasn't there) is closed; a later start makes a new one.
+    if (own) {
+      try { own.ctx.close().catch(() => {}); } catch { /* already closed */ }
+      own = null;
+    }
+    lastCtx = null;
   }
   // The saved pack and banner are made, or downloaded, ahead of the first kill.
   function getReady() {

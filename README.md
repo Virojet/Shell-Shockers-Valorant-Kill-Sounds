@@ -8,7 +8,7 @@
 
 [![Install Valorant Kill Sounds](https://img.shields.io/badge/Install_Valorant_Kill_Sounds-one_click-2ea44f?style=for-the-badge&logo=tampermonkey&logoColor=white)](https://raw.githubusercontent.com/Virojet/Shell-Shockers-Valorant-Kill-Sounds/main/Shell-Shockers-Valorant-Kill-Sounds.user.js)
 
-[![Version](https://img.shields.io/badge/version-1.2.4-0E7697?style=flat-square)](./Shell-Shockers-Valorant-Kill-Sounds.user.js)
+[![Version](https://img.shields.io/badge/version-1.2.5-0E7697?style=flat-square)](./Shell-Shockers-Valorant-Kill-Sounds.user.js)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](./LICENSE)
 [![Installs](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fabacus.jasoncameron.dev%2Fget%2Fvirojet-kill-sounds%2Finstalls&query=%24.value&label=installs&color=2ea44f&style=flat-square)](#privacy)
 
@@ -90,7 +90,12 @@ Pick **Off** under Kill Sounds, untick **Kill Banner**, then press **Confirm**. 
 
 ## Changelog
 
-#### v1.2.4 — current
+#### v1.2.5 — current
+
+- **Reduce Motion:** with your system's Reduce Motion on, the kill banner only fades in and out with its glow (no burst or flash).
+- **Test and audio fixes:** pressing Test again, changing pack or Cancel stops the earlier preview cleanly, the game's audio is woken up when the browser paused it, and turning the mod off closes its own audio.
+
+#### v1.2.4
 
 - **Audio recovery & cleanup:** handles both `suspended` and `interrupted` Web Audio contexts cleanly (awaiting `resume()` and dropping stale queued kill sounds so audio never stacks) and revokes banner PNG blob URLs on decode error or `stop()`.
 - **All 77 Shell Shockers mirror domains** are now covered in `@match`.
