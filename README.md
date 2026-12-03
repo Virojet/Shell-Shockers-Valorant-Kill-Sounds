@@ -8,7 +8,7 @@
 
 [![Install Valorant Kill Sounds](https://img.shields.io/badge/Install_Valorant_Kill_Sounds-one_click-2ea44f?style=for-the-badge&logo=tampermonkey&logoColor=white)](https://raw.githubusercontent.com/Virojet/Shell-Shockers-Valorant-Kill-Sounds/main/Shell-Shockers-Valorant-Kill-Sounds.user.js)
 
-[![Version](https://img.shields.io/badge/version-1.2.5-0E7697?style=flat-square)](./Shell-Shockers-Valorant-Kill-Sounds.user.js)
+[![Version](https://img.shields.io/badge/version-1.2.7-0E7697?style=flat-square)](./Shell-Shockers-Valorant-Kill-Sounds.user.js)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](./LICENSE)
 [![Installs](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fabacus.jasoncameron.dev%2Fget%2Fvirojet-kill-sounds%2Finstalls&query=%24.value&label=installs&color=2ea44f&style=flat-square)](#privacy)
 
@@ -86,11 +86,20 @@ Pick **Off** under Kill Sounds, untick **Kill Banner**, then press **Confirm**. 
 ## Privacy
 
 - **Install count:** the first time it runs, one anonymous hit goes to a public counter ([Abacus](https://abacus.jasoncameron.dev)) so the installs badge above stays current. No settings, sounds, names or IDs. It's sent once per browser; the `ssKillSounds-install-counted` key in site storage remembers it.
-- **Sounds:** a Valorant pack downloads from this project on GitHub the first time you pick it, then stays in this site's storage. Your own sound files never leave your browser.
+- **Sounds:** a Valorant pack downloads from this project on GitHub (or its pinned jsDelivr mirror if GitHub is blocked) the first time you pick it, then stays in this site's storage. Your own sound files never leave your browser.
 
 ## Changelog
 
-#### v1.2.5 — current
+#### v1.2.7 — current
+
+- **Reliable Valorant pack downloads:** added a pinned jsDelivr mirror fallback and 8-second per-attempt fetch timeouts so all 15 Valorant packs still load when `raw.githubusercontent.com` is blocked or slow, sharing one Cache Storage key.
+- **Self-healing cache:** damaged cached audio or banner files that fail to decode are automatically evicted from Cache Storage and re-downloaded cleanly.
+
+#### v1.2.6
+
+- **Screen readers:** the sound pack list and the volume slider have names ("Kill sound pack", "Kill sound volume"), and the slider reads out a percent. Nothing looks different.
+
+#### v1.2.5
 
 - **Reduce Motion:** with your system's Reduce Motion on, the kill banner only fades in and out with its glow (no burst or flash).
 - **Test and audio fixes:** pressing Test again, changing pack or Cancel stops the earlier preview cleanly, the game's audio is woken up when the browser paused it, and turning the mod off closes its own audio.

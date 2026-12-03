@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Shell Shockers Valorant Kill Sounds
-// @version      1.2.5
+// @version      1.2.7
 // @description  Valorant-style kill sounds and kill banners: a sound and a banner on each of your kills, a step higher for each kill in your streak up to the 5th. Five sound packs, fifteen of Valorant's own, or your own files.
 // @namespace    https://github.com/Virojet
 // @author       Virojet
@@ -118,7 +118,7 @@
   "use strict";
   if (window.ssKillSounds) return;   // already running: Tampermonkey and the Mod Menu both started it
 
-  const VERSION = "1.2.5";
+  const VERSION = "1.2.7";
   const STORE = "ssKillSounds";
   const MAX_KILL = 5;
   const PACKS = [
@@ -526,6 +526,10 @@
      commit that added them, so the files this version uses never change under it. A pack is downloaded the first
      time it's needed, then kept in this site's Cache Storage, so it doesn't download again on the next visit. */
   const FILES = "https://raw.githubusercontent.com/Virojet/Shell-Shockers-Valorant-Kill-Sounds/7e7305c5fd296117c14f49ec9c1941ae3b1b84e8/valorant";
+  // Same immutable files, via a second host if GitHub is temporarily unavailable or blocked.
+  const MIRROR = FILES.replace("https://raw.githubusercontent.com/", "https://cdn.jsdelivr.net/gh/")
+    .replace(/\/([a-f0-9]{40})\//, "@$1/");
+  const FETCH_TIMEOUT = 8000;
   const KEEP = "ss-kill-sounds";
   let kept = null;
   function keep() {
@@ -536,22 +540,42 @@
     })().catch(() => null);   // no storage here (a private window, or it's blocked): they download on each visit
     return kept;
   }
-  async function download(pack, kill, type) {
-    const url = `${FILES}/${pack}/${kill}.${type}`, store = await keep();
+  async function download(pack, kill, type, decode) {
+    const path = `${pack}/${kill}.${type}`, url = `${FILES}/${path}`, store = await keep();
+    const mime = type === "mp3" ? "audio/mpeg" : "image/png";
     const old = store && await store.match(url).catch(() => null);
-    if (old) return old;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Couldn't download ${pack} ${kill}.${type} (HTTP ${res.status})`);
-    if (store) store.put(url, res.clone()).catch(() => { /* storage full: it downloads again next time */ });
-    return res;
+    if (old) {
+      try { return await decode(await old.arrayBuffer()); }
+      catch (err) {
+        if (err && err.message === "stopped") throw err;
+        await store.delete(url).catch(() => {});   // discard a damaged cached response and download again
+      }
+    }
+    const errors = [];
+    for (const host of [FILES, MIRROR]) {
+      const controller = new AbortController(), timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
+      try {
+        const res = await fetch(`${host}/${path}`, { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.arrayBuffer();
+        const out = await decode(data);
+        // Only keep verified assets. Both hosts share the canonical cache key, so a fallback works offline too.
+        if (store) store.put(url, new Response(data, { headers: { "Content-Type": mime } })).catch(() => { /* storage full: it downloads again next time */ });
+        return out;
+      } catch (err) {
+        if (err && err.message === "stopped") throw err;
+        errors.push(`${host === FILES ? "GitHub" : "backup"}: ${err && err.name === "AbortError" ? "request timed out" : (err && err.message || err)}`);
+      } finally { clearTimeout(timer); }
+    }
+    throw new Error(`Couldn't download ${pack} ${kill}.${type}. ${errors.join("; ")}`);
   }
   // One gain for the whole pack brings its kills 1 to 4 to the other packs' loudness on average (in Valorant, a
   // streak gets a little louder as it climbs), so its ace stays as much bigger as Valorant made it. An ace rings
   // for up to 10 s.
   async function loadValorant(pack) {
     const c = new OfflineAudioContext(2, 1, SR);
-    const bufs = await Promise.all(Array.from({ length: MAX_KILL }, async (_, i) =>
-      c.decodeAudioData(await (await download(pack, i + 1, "mp3")).arrayBuffer())));
+    const bufs = await Promise.all(Array.from({ length: MAX_KILL }, (_, i) =>
+      download(pack, i + 1, "mp3", data => c.decodeAudioData(data.slice(0)))));
     const chans = b => Array.from({ length: b.numberOfChannels }, (_, ch) => b.getChannelData(ch));
     const logs = bufs.slice(0, -1).map(b => Math.log(rms(chans(b), 0, b.length, b.sampleRate)));
     const gain = TARGET / Math.exp(logs.reduce((a, b) => a + b) / logs.length);
@@ -721,24 +745,25 @@
       img.alt = "";
       img.draggable = false;
       img.style.cssText = "display: block; width: 100%; height: 100%;";
-      let blobUrl = null;
       if (look === EGG) {
         img.src = egg(i + 1);
-      } else {
-        const blob = await (await download(look, i + 1, "png")).blob();
-        if (!running) throw new Error("stopped");
-        blobUrl = URL.createObjectURL(blob);
-        created.push(blobUrl);
-        artUrls.add(blobUrl);
-        img.src = blobUrl;
-      }
-      try {
         await img.decode();
-      } catch (err) {
-        if (blobUrl && artUrls.delete(blobUrl)) {
-          try { URL.revokeObjectURL(blobUrl); } catch { /* already revoked */ }
-        }
-        throw err;
+      } else {
+        await download(look, i + 1, "png", async data => {
+          if (!running) throw new Error("stopped");
+          const blobUrl = URL.createObjectURL(new Blob([data], { type: "image/png" }));
+          created.push(blobUrl);
+          artUrls.add(blobUrl);
+          img.src = blobUrl;
+          try {
+            await img.decode();
+          } catch (err) {
+            if (artUrls.delete(blobUrl)) {
+              try { URL.revokeObjectURL(blobUrl); } catch { /* already revoked */ }
+            }
+            throw err;
+          }
+        });
       }
       if (!running) throw new Error("stopped");
       return img;
@@ -1070,6 +1095,7 @@
       return g;
     };
     const select = el("select", "ss_select ss_marginright_sm");
+    select.setAttribute("aria-label", "Kill sound pack");
     // Chrome and Edge draw the closed box from this button, so a long name ends in "…" before the arrow.
     // Other browsers leave it out.
     const face = el("button");
@@ -1090,7 +1116,11 @@
     bannerRow.append(bannerLabel);
     const range = el("input", "ss_slider");
     Object.assign(range, { type: "range", min: "0", max: "1", step: "0.01" });
+    range.id = CELL + "-volume";
+    range.setAttribute("aria-label", "Kill sound volume");
+    // The number beside the slider is its label's value; the slider reads out a percent.
     const value = el("label", "ss_slider label text_blue4");
+    value.htmlFor = range.id;
     const files = el("div", "f_row");
     const choose = el("button", "ss_button btn_blue bevel_blue btn_sm", "Choose files");
     choose.type = "button";
@@ -1133,6 +1163,7 @@
     range.addEventListener("input", () => {
       pending.volume = Math.min(1, Math.max(0, Number(range.value) || 0));
       value.textContent = String(Math.round(pending.volume * 100));
+      range.setAttribute("aria-valuetext", value.textContent + "%");
     });
     range.addEventListener("change", () => preview(testKill || 1));
     test.addEventListener("click", () => preview(testKill = testKill % MAX_KILL + 1));
@@ -1201,6 +1232,7 @@
     ui.banner.checked = p.banner;
     ui.range.value = String(p.volume);
     ui.value.textContent = String(Math.round(p.volume * 100));
+    ui.range.setAttribute("aria-valuetext", ui.value.textContent + "%");
     ui.test.disabled = off && !p.banner;
     ui.range.disabled = off;
     ui.files.style.display = p.pack === CUSTOM ? "" : "none";
