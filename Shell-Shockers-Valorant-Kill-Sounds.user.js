@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Shell Shockers Valorant Kill Sounds
-// @version      1.2.8
+// @version      1.2.9
 // @description  Valorant-style kill sounds and kill banners: a sound and a banner on each of your kills, a step higher for each kill in your streak up to the 5th. Five sound packs, fifteen of Valorant's own, or your own files.
 // @namespace    https://github.com/Virojet
 // @author       Virojet
@@ -119,7 +119,7 @@
   "use strict";
   if (window.ssKillSounds) return;   // already running: Tampermonkey and the Mod Menu both started it
 
-  const VERSION = "1.2.8";
+  const VERSION = "1.2.9";
   const STORE = "ssKillSounds";
   const MAX_KILL = 5;
   const PACKS = [
@@ -1048,8 +1048,9 @@
   const CHEVRON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Cpath d='M.9 2.5 4.5 6.5 8.1 2.5' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`;
   const CSS = `
 #${CELL} { min-width: 0; }
-#settings_misc.settings-columns > #${CELL} { grid-column: 3; }
-#settings_misc.settings-tab-hidden > #${CELL} { display: none; }   /* 1.2 keeps hidden tabs in the layout: this cell mustn't make the other tabs taller */
+#settings_misc.settings-columns > .f_col:has(> #ss-kill-sounds, > #ss-smoke-logo-cell) { grid-row: span 2; }   /* Language's column: down both rows, so the middle column keeps no gap */
+#settings_misc.settings-columns:has(> .f_col > #ss-kill-sounds, > .f_col > #ss-smoke-logo-cell) { grid-template-rows: auto 1fr; }   /* its extra height goes under Prevent Accidental Game Close */
+#settings_misc.settings-tab-hidden #${CELL} { display: none; }   /* 1.2 keeps hidden tabs in the layout: this cell mustn't make the other tabs taller */
 #${CELL} .f_row { align-items: center; }
 #${CELL} select, #${CELL} input[type=range] { min-width: 0; }
 #${CELL} select { flex: 1 1 auto; }
@@ -1135,12 +1136,12 @@
     const row = (...kids) => { const r = el("div", "f_row"); r.append(...kids); return r; };
     files.append(choose, note, input);
     cell.append(el("h3", "margin-bottom-none h-short", "Kill Sounds"), row(select, test), row(range, value), files, bannerRow);
-    // Kill Sounds takes one column. In 1.2 that's Language's, under it, beside Prevent Accidental Game Close (the
-    // cell goes right after that one). Before 1.2 it sat beside Language. Gun Sounds and Smoke Logo take the whole row,
-    // so it goes before them whichever loaded first: after them it would drop to the bottom and leave a gap.
-    const last = grid.querySelector(":scope > .settings-misc-last");
+    // In 1.2 Kill Sounds goes in Language's column, right under Language (a grid row of its own would start below
+    // the tallest column and leave a gap). Before 1.2 it took the grid cell beside Language. Gun Sounds and Smoke Logo
+    // take the whole row there, so it goes before them whichever loaded first: after them it would drop to the bottom.
+    const language = grid.matches(".settings-columns") && grid.querySelector(":scope > .f_col > #pickLanguage");
     const wide = grid.querySelector(WIDE);
-    if (last) last.after(cell);
+    if (language) language.parentNode.append(cell);
     else if (wide) wide.before(cell);
     else grid.append(cell);
 
