@@ -8,7 +8,7 @@
 
 [![Install Valorant Kill Sounds](https://img.shields.io/badge/Install_Valorant_Kill_Sounds-one_click-2ea44f?style=for-the-badge&logo=tampermonkey&logoColor=white)](https://raw.githubusercontent.com/Virojet/Shell-Shockers-Valorant-Kill-Sounds/main/Shell-Shockers-Valorant-Kill-Sounds.user.js)
 
-[![Version](https://img.shields.io/badge/version-1.2.7-0E7697?style=flat-square)](./Shell-Shockers-Valorant-Kill-Sounds.user.js)
+[![Version](https://img.shields.io/badge/version-1.2.8-0E7697?style=flat-square)](./Shell-Shockers-Valorant-Kill-Sounds.user.js)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](./LICENSE)
 [![Installs](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fabacus.jasoncameron.dev%2Fget%2Fvirojet-kill-sounds%2Finstalls&query=%24.value&label=installs&color=2ea44f&style=flat-square)](#privacy)
 
@@ -89,6 +89,10 @@ Pick **Off** under Kill Sounds, untick **Kill Banner**, then press **Confirm**. 
 - **Sounds:** a Valorant pack downloads from this project on GitHub (or its pinned jsDelivr mirror if GitHub is blocked) the first time you pick it, then stays in this site's storage. Your own sound files never leave your browser.
 
 ## Changelog
+
+### 1.2.8 — 2026-12-13
+- **Shell Shockers 1.2:** the settings are back in Settings ▸ the speaker tab. 1.2 rebuilt that tab as three columns, and the script was still looking for the old layout, so nothing showed up. Kill Sounds now sits under Language, beside Prevent Accidental Game Close, with Gun Sounds and Smoke Logo below it if you have them.
+- **Icon:** a Valorant icon for the script, shown on Greasy Fork and in your script manager.
 
 #### v1.2.7 — current
 

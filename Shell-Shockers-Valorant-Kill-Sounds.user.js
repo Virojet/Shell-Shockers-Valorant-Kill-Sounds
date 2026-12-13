@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         Shell Shockers Valorant Kill Sounds
-// @version      1.2.7
+// @version      1.2.8
 // @description  Valorant-style kill sounds and kill banners: a sound and a banner on each of your kills, a step higher for each kill in your streak up to the 5th. Five sound packs, fifteen of Valorant's own, or your own files.
 // @namespace    https://github.com/Virojet
 // @author       Virojet
+// @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTIiIGZpbGw9IiMwZjE5MjMiLz48cGF0aCBkPSJNOSAxNXYxM2wyMiAyMmgxNHoiIGZpbGw9IiNmZjQ2NTUiLz48cGF0aCBkPSJNNTUgMTUgMzcgMzdoMTFsNy04LjV6IiBmaWxsPSIjZmY0NjU1Ii8+PC9zdmc+
 // @license      MIT
 // @homepageURL  https://github.com/Virojet/Shell-Shockers-Valorant-Kill-Sounds
 // @supportURL   https://github.com/Virojet/Shell-Shockers-Valorant-Kill-Sounds/issues
@@ -118,7 +119,7 @@
   "use strict";
   if (window.ssKillSounds) return;   // already running: Tampermonkey and the Mod Menu both started it
 
-  const VERSION = "1.2.7";
+  const VERSION = "1.2.8";
   const STORE = "ssKillSounds";
   const MAX_KILL = 5;
   const PACKS = [
@@ -1047,6 +1048,8 @@
   const CHEVRON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Cpath d='M.9 2.5 4.5 6.5 8.1 2.5' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`;
   const CSS = `
 #${CELL} { min-width: 0; }
+#settings_misc.settings-columns > #${CELL} { grid-column: 3; }
+#settings_misc.settings-tab-hidden > #${CELL} { display: none; }   /* 1.2 keeps hidden tabs in the layout: this cell mustn't make the other tabs taller */
 #${CELL} .f_row { align-items: center; }
 #${CELL} select, #${CELL} input[type=range] { min-width: 0; }
 #${CELL} select { flex: 1 1 auto; }
@@ -1083,7 +1086,8 @@
     return e;
   }
   function injectUI() {
-    const grid = document.querySelector("#settings_misc > .display-grid");
+    // 1.2: the speaker tab is itself the grid (three columns); before 1.2 it held one.
+    const grid = document.querySelector("#settings_misc.settings-columns") || document.querySelector("#settings_misc > .display-grid");
     if (!grid) return;
     if (ui) removeUI();
     const cell = el("div", "f_col");
@@ -1131,10 +1135,13 @@
     const row = (...kids) => { const r = el("div", "f_row"); r.append(...kids); return r; };
     files.append(choose, note, input);
     cell.append(el("h3", "margin-bottom-none h-short", "Kill Sounds"), row(select, test), row(range, value), files, bannerRow);
-    // Kill Sounds takes one column, beside Language. Gun Sounds and Smoke Logo take the whole row, so it goes before
-    // them whichever loaded first: after them it would drop to the bottom and leave a gap beside Language.
+    // Kill Sounds takes one column. In 1.2 that's Language's, under it, beside Prevent Accidental Game Close (the
+    // cell goes right after that one). Before 1.2 it sat beside Language. Gun Sounds and Smoke Logo take the whole row,
+    // so it goes before them whichever loaded first: after them it would drop to the bottom and leave a gap.
+    const last = grid.querySelector(":scope > .settings-misc-last");
     const wide = grid.querySelector(WIDE);
-    if (wide) wide.before(cell);
+    if (last) last.after(cell);
+    else if (wide) wide.before(cell);
     else grid.append(cell);
 
     let style = document.getElementById(CELL + "-style");
